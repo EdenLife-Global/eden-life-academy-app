@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, AppState, Image, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
+import { useFonts } from 'expo-font';
+import { Montserrat_800ExtraBold } from '@expo-google-fonts/montserrat/800ExtraBold';
+import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular';
+import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { admin, checkHere, member, pendingCount, rememberMember, setupGeofencing, syncArrivals } from './attendance';
 
@@ -167,11 +171,11 @@ function AttendanceScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle="light-content" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.topbar}>
-          <View style={styles.mark}><Text style={styles.markText}>E</Text></View>
-          <Text style={styles.brand}>EdenLife Attendance</Text>
+          <Image source={require('./assets/edenlife-wordmark.png')} style={styles.logo} resizeMode="contain" accessible={false} />
+          <Text style={styles.brand}>Attendance</Text>
           {busy && <ActivityIndicator color="#28634f" accessibilityLabel="Working" />}
         </View>
         <View style={styles.hero}>
@@ -289,39 +293,57 @@ function AttendanceScreen() {
 }
 
 export default function App() {
-  return <SafeAreaProvider><AttendanceScreen /></SafeAreaProvider>;
+  const [fontsLoaded, fontError] = useFonts({ Montserrat_800ExtraBold, Poppins_400Regular, Poppins_600SemiBold });
+  return (
+    <SafeAreaProvider>
+      {fontsLoaded || fontError ? <AttendanceScreen /> : (
+        <SafeAreaView style={[styles.safe, styles.loading]}>
+          <ActivityIndicator color="#5ec957" accessibilityLabel="Loading EdenLife Attendance" />
+        </SafeAreaView>
+      )}
+    </SafeAreaProvider>
+  );
 }
 
+// Colors and font families match the EdenLife website.
+const palette = {
+  background: '#080f0e', surface: '#0d1917', panel: '#162421', inset: '#1c2e2b',
+  brand: '#5ec957', text: '#ffffff', muted: '#b8c8c1', border: '#344742',
+};
+const regular = { fontFamily: 'Poppins_400Regular' };
+const semibold = { fontFamily: 'Poppins_600SemiBold' };
+const display = { fontFamily: 'Montserrat_800ExtraBold' };
+
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#f3f5ef' },
-  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 32, gap: 16, width: '100%', maxWidth: 650, alignSelf: 'center' },
-  topbar: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  mark: { width: 40, height: 40, borderRadius: 13, backgroundColor: '#214b3e', alignItems: 'center', justifyContent: 'center' },
-  markText: { color: '#d8ecc4', fontSize: 21, fontWeight: '800' },
-  brand: { flex: 1, color: '#214b3e', fontWeight: '800', fontSize: 16 },
-  hero: { padding: 22, borderRadius: 24, backgroundColor: '#16382e', gap: 10 },
-  title: { color: '#f8faf3', fontSize: 33, lineHeight: 39, fontWeight: '800', letterSpacing: -0.8 },
-  heroCopy: { color: '#d9e6d9', fontSize: 15, lineHeight: 22 },
-  card: { gap: 12, padding: 17, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e0e8de' },
+  safe: { flex: 1, backgroundColor: palette.background },
+  loading: { alignItems: 'center', justifyContent: 'center' },
+  content: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 32, gap: 16, width: '100%', maxWidth: 650, alignSelf: 'center' },
+  topbar: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 46 },
+  logo: { width: 88, height: 45 },
+  brand: { ...semibold, flex: 1, color: palette.muted, fontSize: 14, borderLeftWidth: 1, borderColor: palette.border, paddingLeft: 14 },
+  hero: { padding: 22, borderRadius: 22, backgroundColor: palette.panel, borderWidth: 1, borderColor: palette.border, borderTopColor: palette.brand, gap: 10 },
+  title: { ...display, color: palette.text, fontSize: 31, lineHeight: 39, letterSpacing: -0.8 },
+  heroCopy: { ...regular, color: palette.muted, fontSize: 14, lineHeight: 22 },
+  card: { gap: 12, padding: 17, borderRadius: 19, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.border },
   sectionBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  heading: { color: '#132920', fontSize: 19, fontWeight: '800' },
-  label: { color: '#234639', fontWeight: '700' },
-  input: { borderWidth: 1, borderColor: '#a6b7ab', backgroundColor: '#fafbf8', borderRadius: 12, minHeight: 50, paddingHorizontal: 13, fontSize: 16, color: '#14241c' },
+  heading: { ...display, color: palette.text, fontSize: 17 },
+  label: { ...semibold, color: palette.muted, fontSize: 13 },
+  input: { ...regular, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.background, borderRadius: 11, minHeight: 50, paddingHorizontal: 13, fontSize: 16, color: palette.text },
   roles: { flexDirection: 'row', gap: 8 },
-  option: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', padding: 10, backgroundColor: '#eef3ec', borderRadius: 12 },
-  optionText: { color: '#143428', fontWeight: '700' },
-  selected: { backgroundColor: '#225340' },
-  selectedText: { color: '#fff' },
-  action: { minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, justifyContent: 'center', alignItems: 'center', borderRadius: 12, backgroundColor: '#225340' },
-  actionText: { color: '#fff', fontSize: 15, fontWeight: '800', textAlign: 'center' },
-  secondary: { backgroundColor: '#ebf1e8', borderWidth: 1, borderColor: '#d8e5d7' },
-  secondaryText: { color: '#225340' },
+  option: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', padding: 10, backgroundColor: palette.inset, borderWidth: 1, borderColor: palette.border, borderRadius: 11 },
+  optionText: { ...semibold, color: palette.muted, fontSize: 14 },
+  selected: { borderColor: palette.brand, backgroundColor: '#20382b' },
+  selectedText: { color: palette.brand },
+  action: { minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, justifyContent: 'center', alignItems: 'center', borderRadius: 11, backgroundColor: palette.brand },
+  actionText: { ...semibold, color: palette.background, fontSize: 15, textAlign: 'center' },
+  secondary: { backgroundColor: palette.panel, borderWidth: 1, borderColor: palette.border },
+  secondaryText: { color: palette.brand },
   dim: { opacity: 0.58 },
-  muted: { color: '#4b6558', fontSize: 14, lineHeight: 21 },
-  status: { color: '#235340', fontSize: 15, fontWeight: '700' },
-  tag: { color: '#225340', backgroundColor: '#e3efde', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, fontWeight: '700' },
-  link: { color: '#225340', fontWeight: '800', paddingVertical: 6 },
-  notice: { padding: 12, color: '#20432e', backgroundColor: '#e5f0de', borderRadius: 12, lineHeight: 20 },
-  arrival: { paddingTop: 12, borderTopWidth: 1, borderColor: '#e0e8e1', gap: 4 },
-  rowHeading: { color: '#18392c', fontWeight: '700' },
+  muted: { ...regular, color: palette.muted, fontSize: 13, lineHeight: 21 },
+  status: { ...semibold, color: palette.brand, fontSize: 14 },
+  tag: { ...semibold, color: palette.brand, backgroundColor: '#20382b', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, fontSize: 12 },
+  link: { ...semibold, color: palette.brand, paddingVertical: 6 },
+  notice: { ...regular, padding: 12, color: palette.text, backgroundColor: '#20382b', borderRadius: 11, lineHeight: 20 },
+  arrival: { paddingTop: 12, borderTopWidth: 1, borderColor: palette.border, gap: 4 },
+  rowHeading: { ...semibold, color: palette.text },
 });

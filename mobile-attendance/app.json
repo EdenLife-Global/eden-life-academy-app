@@ -4,17 +4,31 @@
     "slug": "edenlife-attendance",
     "version": "1.0.1",
     "orientation": "portrait",
-    "ios": { "bundleIdentifier": "org.edenlifeng.attendance" },
-    "android": { "package": "org.edenlifeng.attendance", "versionCode": 2 },
+    "ios": {
+      "bundleIdentifier": "org.edenlifeng.attendance"
+    },
+    "android": {
+      "package": "org.edenlifeng.attendance",
+      "versionCode": 2,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/edenlife-adaptive.png",
+        "backgroundColor": "#080f0e"
+      }
+    },
     "plugins": [
-      ["expo-location", {
-        "locationAlwaysAndWhenInUsePermission": "Allow EdenLife Attendance to record your arrival when you enter an enabled church campus, even when the app is in the background.",
-        "locationWhenInUsePermission": "Allow EdenLife Attendance to check whether you are at an enabled church campus.",
-        "isIosBackgroundLocationEnabled": true,
-        "isAndroidBackgroundLocationEnabled": true,
-        "isAndroidForegroundServiceEnabled": false
-      }],
-      "expo-secure-store"
-    ]
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow EdenLife Attendance to record your arrival when you enter an enabled church campus, even when the app is in the background.",
+          "locationWhenInUsePermission": "Allow EdenLife Attendance to check whether you are at an enabled church campus.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ],
+      "expo-secure-store",
+      "expo-font"
+    ],
+    "icon": "./assets/edenlife-icon.png"
   }
 }
