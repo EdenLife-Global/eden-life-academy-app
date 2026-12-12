@@ -13,13 +13,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Publish the existing, verified build artifact as a pilot download
+      - name: Publish the Android pilot APK
         run: |
           set -euo pipefail
-          gh run download 49019872326 --repo 'EdenLife-Global/eden-life-academy-app' --name EdenLife-Attendance-Android-Preview
-          mv app-release.apk EdenLife-Attendance-v1.0.1.apk
-          echo '3ca2e6523ea950bc0001f86ebf922cdac3fb9983965d3cbc0a4dfcd8f723f07e  EdenLife-Attendance-v1.0.1.apk' | sha256sum --check
-          gh release create attendance-v1.0.1-pilot EdenLife-Attendance-v1.0.1.apk \
-            --repo 'EdenLife-Global/eden-life-academy-app' --target '0ba8e47c8962d66c3427955e7db4942a6c234754' \
-            --title 'EdenLife Attendance v1.0.1 Android pilot' --prerelease --latest=false \
-            --notes 'Android pilot for EdenLife Attendance. Physical-device location and arrival checks remain pending.'
+          gh run download 49024260403 --repo 'EdenLife-Global/eden-life-academy-app' --name EdenLife-Attendance-Android-Preview
+          mv app-release.apk EdenLife-Attendance-v1.0.2.apk
+          echo '383ca2bb209fbef1d86aff416a6cca6e07ba4b073385605e812791b79e3c3100  EdenLife-Attendance-v1.0.2.apk' | sha256sum --check
+          gh release create attendance-v1.0.2-pilot EdenLife-Attendance-v1.0.2.apk \
+            --repo 'EdenLife-Global/eden-life-academy-app' --target 'a155f43474a579f8ad408822235112085622d996' \
+            --title 'EdenLife Attendance v1.0.2 Android pilot' --prerelease --latest=false \
+            --notes 'Location permission setup starts as part of profile creation. Android physical-device arrival testing is pending.'
