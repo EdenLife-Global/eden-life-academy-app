@@ -1,0 +1,75 @@
+name: Attendance preview builds
+
+on:
+  push:
+    branches: [edenlife-attendance]
+    paths:
+      - 'mobile-attendance/**'
+      - '.github/workflows/attendance-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: mobile-attendance
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+  EXPO_PUBLIC_SUPABASE_URL: ${{ vars.ATTENDANCE_SUPABASE_URL }}
+  EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.ATTENDANCE_SUPABASE_PUBLISHABLE_KEY }}
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile-attendance/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
+        working-directory: mobile-attendance/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EdenLife-Attendance-Android-Preview
+          path: mobile-attendance/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+  ios-simulator:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile-attendance/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx expo prebuild --platform ios --no-install
+      - run: pod install
+        working-directory: mobile-attendance/ios
+      - run: |
+          set -o pipefail
+          xcodebuild -workspace EdenLifeAttendance.xcworkspace -scheme EdenLifeAttendance \
+            -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
+        working-directory: mobile-attendance/ios
+      - run: ditto -c -k --keepParent ios/build/Build/Products/Release-iphonesimulator/EdenLifeAttendance.app EdenLife-Attendance-iOS-Simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EdenLife-Attendance-iOS-Simulator
+          path: mobile-attendance/EdenLife-Attendance-iOS-Simulator.zip
+          if-no-files-found: error
