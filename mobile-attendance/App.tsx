@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Image, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, AppState, Image, Linking, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { useFonts } from 'expo-font';
 import { Montserrat_800ExtraBold } from '@expo-google-fonts/montserrat/800ExtraBold';
@@ -69,13 +69,20 @@ function AttendanceScreen() {
   const [loadedProfile, setLoadedProfile] = useState(false);
 
   const running = useRef(false);
+  const deferredRefresh = useRef<(() => void) | null>(null);
   const run = useCallback(async (work: () => Promise<void>) => {
     if (running.current) return;
     running.current = true;
     setBusy(true);
     setNotice('');
     try { await work(); } catch (error) { setNotice(errorText(error)); }
-    finally { running.current = false; setBusy(false); }
+    finally {
+      running.current = false;
+      setBusy(false);
+      const refresh = deferredRefresh.current;
+      deferredRefresh.current = null;
+      refresh?.();
+    }
   }, []);
 
   const loadPerson = useCallback(async () => {
@@ -104,6 +111,13 @@ function AttendanceScreen() {
     const { error } = await member.from('attendance_people').insert(profile);
     if (error && error.code !== '23505') throw error;
     await loadPerson();
+    setTracking('Setting up automatic check-in…');
+    try {
+      setTracking(await setupGeofencing(true));
+    } catch (error) {
+      setTracking('Automatic check-in setup could not finish.');
+      throw error;
+    }
   }
 
   const load = useCallback(async (nextPage: number, staff: boolean) => {
@@ -145,9 +159,14 @@ function AttendanceScreen() {
     });
     void refresh();
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void refresh();
+      if (state !== 'active') return;
+      if (running.current) deferredRefresh.current = () => { void refresh(); };
+      else void refresh();
     });
-    return () => subscription.remove();
+    return () => {
+      deferredRefresh.current = null;
+      subscription.remove();
+    };
   }, [person, adminView, load, run]);
 
   async function adminLogin() {
@@ -210,6 +229,11 @@ function AttendanceScreen() {
                   <Text style={[styles.optionText, position === role && styles.selectedText]}>{role}</Text>
                 </Pressable>)}
             </View>
+            <Text style={styles.muted}>
+              Next, your phone will ask for location access. Allow precise location{' '}
+              {Platform.OS === 'android' ? 'and select Allow all the time in Settings' : 'and choose Always if prompted'} to check in automatically.
+              Attendance stores the campus and arrival time.
+            </Text>
             <Action title="Create profile" disabled={busy || !firstName.trim() || !lastName.trim()}
               onPress={() => void run(register)} />
           </View>
@@ -236,20 +260,19 @@ function AttendanceScreen() {
             </View>
             <Text style={styles.status}>{tracking || 'Checking location permissions…'}</Text>
             {!!pending && <Text style={styles.notice}>{pending} check-in{pending === 1 ? '' : 's'} waiting to sync</Text>}
-            <Action title="Check in now" disabled={busy} onPress={() => void run(async () => {
+            <Action title="Check in now" secondary disabled={busy} onPress={() => void run(async () => {
               const result = await checkHere();
               setNotice(result);
               if (result === 'Campus check-in captured') await load(0, false);
             })} />
-            {!autoEnabled && (
-              <>
-                <Text style={styles.muted}>Enable background location to check in automatically on arrival.</Text>
-                <Action title="Enable automatic check-in" secondary disabled={busy} onPress={() => void run(async () => {
-                  setTracking(await setupGeofencing(true));
-                })} />
-                {tracking && <Action title="Open phone settings" secondary disabled={busy}
-                  onPress={() => void run(() => Linking.openSettings())} />}
-              </>
+            {!autoEnabled && !!tracking && tracking !== 'Setting up automatic check-in…' && (
+              <Action title="Finish location setup" disabled={busy} onPress={() => void run(async () => {
+                const result = await setupGeofencing(true);
+                setTracking(result);
+                if (result === 'Location access is off.') {
+                  await Linking.openSettings();
+                }
+              })} />
             )}
           </View>
         )}

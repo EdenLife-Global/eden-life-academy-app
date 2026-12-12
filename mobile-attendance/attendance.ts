@@ -104,7 +104,6 @@ export async function campuses(): Promise<Campus[]> {
 }
 
 export async function setupGeofencing(request: boolean) {
-  const available = await campuses();
   const foreground = request
     ? await Location.requestForegroundPermissionsAsync()
     : await Location.getForegroundPermissionsAsync();
@@ -118,6 +117,7 @@ export async function setupGeofencing(request: boolean) {
     background = await Location.requestBackgroundPermissionsAsync();
   }
   if (!background.granted) return 'Allow background location for automatic check-in.';
+  const available = await campuses();
   if (!available.length) {
     if (await Location.hasStartedGeofencingAsync(task)) await Location.stopGeofencingAsync(task);
     return 'No campus is enabled yet.';
@@ -147,7 +147,8 @@ function distanceMeters(campus: Campus, point: Location.LocationObjectCoords) {
 }
 
 export async function checkHere() {
-  const available: Campus[] = JSON.parse(await AsyncStorage.getItem('attendance.campuses') ?? '[]');
+  const cached = await AsyncStorage.getItem('attendance.campuses');
+  const available: Campus[] = cached ? JSON.parse(cached) : await campuses();
   if (!available.length) return 'No campus is enabled yet.';
   const permission = await Location.getForegroundPermissionsAsync();
   if (!permission.granted && !(await Location.requestForegroundPermissionsAsync()).granted) {
