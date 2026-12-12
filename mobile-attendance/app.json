@@ -2,10 +2,10 @@
   "expo": {
     "name": "EdenLife Attendance",
     "slug": "edenlife-attendance",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "ios": { "bundleIdentifier": "org.edenlifeng.attendance" },
-    "android": { "package": "org.edenlifeng.attendance" },
+    "android": { "package": "org.edenlifeng.attendance", "versionCode": 2 },
     "plugins": [
       ["expo-location", {
         "locationAlwaysAndWhenInUsePermission": "Allow EdenLife Attendance to record your arrival when you enter an enabled church campus, even when the app is in the background.",

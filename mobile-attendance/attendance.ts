@@ -1,4 +1,5 @@
 import 'react-native-url-polyfill/auto';
+import { Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import * as Location from 'expo-location';
@@ -16,9 +17,15 @@ const storage = {
 };
 
 function client(storageKey: string) {
-  return url && key ? createClient(url, key, {
-    auth: { storage, storageKey, persistSession: true, autoRefreshToken: false, detectSessionInUrl: false },
-  }) : null;
+  if (!url || !key) return null;
+  try {
+    return createClient(url, key, {
+      auth: { storage, storageKey, persistSession: true, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+  } catch (error) {
+    console.error('Attendance client failed to initialize', error);
+    return null;
+  }
 }
 
 export const member = client('edenlife-member');
@@ -69,17 +76,21 @@ export function syncArrivals() {
 async function record(campus: string, time: number) {
   if (!member) return;
   const id = await SecureStore.getItemAsync(memberIdKey);
-  if (!id) throw new Error('Open the app to finish attendance setup.');
+  if (!id) return false;
   const detectedAt = new Date(time).toISOString();
   await AsyncStorage.setItem(queue + id + '.' + campus + '.' + detectedAt,
     JSON.stringify({ campus, detectedAt }));
   await syncArrivals();
+  return true;
 }
 
 TaskManager.defineTask<{ eventType: Location.GeofencingEventType; region: Location.LocationRegion }>(
   task, async ({ data, error }) => {
-    if (!error && data?.eventType === Location.GeofencingEventType.Enter && data.region.identifier) {
+    if (error || data?.eventType !== Location.GeofencingEventType.Enter || !data.region?.identifier) return;
+    try {
       await record(data.region.identifier, Date.now());
+    } catch (cause) {
+      console.warn('Could not sync background attendance', cause);
     }
   },
 );
@@ -89,23 +100,29 @@ export async function campuses(): Promise<Campus[]> {
   const { data, error } = await member.from('attendance_campuses').select('id,name,latitude,longitude,radius_m');
   if (error) throw error;
   await AsyncStorage.setItem('attendance.campuses', JSON.stringify(data));
-  return data;
+  return data ?? [];
 }
 
 export async function setupGeofencing(request: boolean) {
   const available = await campuses();
-  if (!available.length) {
-    if (await Location.hasStartedGeofencingAsync(task)) await Location.stopGeofencingAsync(task);
-    return 'No campus is enabled yet.';
-  }
   const foreground = request
     ? await Location.requestForegroundPermissionsAsync()
     : await Location.getForegroundPermissionsAsync();
   if (!foreground.granted) return 'Location access is off.';
-  const background = request
-    ? await Location.requestBackgroundPermissionsAsync()
-    : await Location.getBackgroundPermissionsAsync();
+  let background = await Location.getBackgroundPermissionsAsync();
+  if (request && !background.granted) {
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 30) {
+      await Linking.openSettings();
+      return 'In phone settings, choose Permissions → Location → Allow all the time.';
+    }
+    background = await Location.requestBackgroundPermissionsAsync();
+  }
   if (!background.granted) return 'Allow background location for automatic check-in.';
+  if (!available.length) {
+    if (await Location.hasStartedGeofencingAsync(task)) await Location.stopGeofencingAsync(task);
+    return 'No campus is enabled yet.';
+  }
+  if (!(await Location.hasServicesEnabledAsync())) return 'Turn on your phone’s location services.';
   const regions = available.sort((first, second) => first.id.localeCompare(second.id)).map((campus) => ({
     identifier: campus.id,
     latitude: campus.latitude,
@@ -115,7 +132,7 @@ export async function setupGeofencing(request: boolean) {
     notifyOnExit: false,
   }));
   const current = await TaskManager.getTaskOptionsAsync<{ regions: Location.LocationRegion[] }>(task);
-  if (JSON.stringify(current?.regions) !== JSON.stringify(regions)) {
+  if (!(await Location.hasStartedGeofencingAsync(task)) || JSON.stringify(current?.regions) !== JSON.stringify(regions)) {
     await Location.startGeofencingAsync(task, regions);
   }
   return 'Automatic check-in enabled';
@@ -132,12 +149,18 @@ function distanceMeters(campus: Campus, point: Location.LocationObjectCoords) {
 export async function checkHere() {
   const available: Campus[] = JSON.parse(await AsyncStorage.getItem('attendance.campuses') ?? '[]');
   if (!available.length) return 'No campus is enabled yet.';
-  if (!(await Location.getForegroundPermissionsAsync()).granted) return 'Allow location access to check in.';
-  const point = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+  const permission = await Location.getForegroundPermissionsAsync();
+  if (!permission.granted && !(await Location.requestForegroundPermissionsAsync()).granted) {
+    return 'Allow location access to check in.';
+  }
+  if (!(await Location.hasServicesEnabledAsync())) return 'Turn on your phone’s location services.';
+  const point = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.High,
+    mayShowUserSettingsDialog: false,
+  });
   const { accuracy } = point.coords;
   if (point.mocked || accuracy === null) return 'A precise location is unavailable.';
   const campus = available.find((item) => distanceMeters(item, point.coords) + accuracy <= item.radius_m);
   if (!campus) return 'Your location is outside the campus or too imprecise.';
-  await record(campus.id, point.timestamp);
-  return 'Campus check-in captured';
+  return await record(campus.id, point.timestamp) ? 'Campus check-in captured' : 'Finish setting up your attendance profile first.';
 }
