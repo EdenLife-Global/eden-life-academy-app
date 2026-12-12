@@ -1,0 +1,25 @@
+name: Publish Attendance pilot APK
+on:
+  push:
+    branches: [edenlife-attendance]
+    paths: [.github/workflows/attendance-pilot-download.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish the existing, verified build artifact as a pilot download
+        run: |
+          set -euo pipefail
+          gh run download 49019872326 --repo 'EdenLife-Global/eden-life-academy-app' --name EdenLife-Attendance-Android-Preview
+          mv app-release.apk EdenLife-Attendance-v1.0.1.apk
+          echo '3ca2e6523ea950bc0001f86ebf922cdac3fb9983965d3cbc0a4dfcd8f723f07e  EdenLife-Attendance-v1.0.1.apk' | sha256sum --check
+          gh release create attendance-v1.0.1-pilot EdenLife-Attendance-v1.0.1.apk \
+            --repo 'EdenLife-Global/eden-life-academy-app' --target '0ba8e47c8962d66c3427955e7db4942a6c234754' \
+            --title 'EdenLife Attendance v1.0.1 Android pilot' --prerelease --latest=false \
+            --notes 'Android pilot for EdenLife Attendance. Physical-device location and arrival checks remain pending.'
