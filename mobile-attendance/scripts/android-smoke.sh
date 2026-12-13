@@ -81,7 +81,8 @@ for node in tree.parse(sys.stdin).iter("node"):
   done
 
   adb shell pm grant org.edenlifeng.attendance android.permission.ACCESS_BACKGROUND_LOCATION
-  adb shell am start -W -n org.edenlifeng.attendance/.MainActivity
+  adb shell input keyevent KEYCODE_BACK
+  adb shell am start -W --activity-clear-top --activity-single-top -n org.edenlifeng.attendance/.MainActivity
 fi
 
 for i in $(seq 1 14); do
@@ -94,4 +95,7 @@ for i in $(seq 1 14); do
   fi
 done
 echo 'Attendance registration screen did not render'
+adb shell dumpsys activity activities > "$RUNNER_TEMP/attendance-activities.txt"
+grep -E 'mResumedActivity|topResumedActivity' "$RUNNER_TEMP/attendance-activities.txt" || true
+adb shell cat /sdcard/attendance.xml | python3 -c 'import sys,xml.etree.ElementTree as t; print([(n.get("package"), n.get("text"), n.get("content-desc")) for n in t.parse(sys.stdin).iter("node") if n.get("text") or n.get("content-desc")][:30])' || true
 exit 1

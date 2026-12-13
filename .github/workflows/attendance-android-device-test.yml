@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download the published pilot APK
         run: |
-          gh run download 49024260403 --repo "$GITHUB_REPOSITORY" --name EdenLife-Attendance-Android-Preview
-          echo '383ca2bb209fbef1d86aff416a6cca6e07ba4b073385605e812791b79e3c3100  app-release.apk' | sha256sum --check
+          gh run download 49075534842 --repo "$GITHUB_REPOSITORY" --name EdenLife-Attendance-Android-Preview
+          echo '729902727da750ca5b5d28dbd3fe918f206d3e1e2c35bf2bf11d76b8ab93e2b8  app-release.apk' | sha256sum --check
       - name: Boot Android and launch Attendance
-        run: bash mobile-attendance/scripts/android-smoke.sh app-release.apk
+        run: bash mobile-attendance/scripts/android-smoke.sh app-release.apk first-launch-location
