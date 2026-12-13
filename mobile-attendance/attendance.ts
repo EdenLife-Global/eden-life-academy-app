@@ -103,20 +103,44 @@ export async function campuses(): Promise<Campus[]> {
   return data ?? [];
 }
 
-export async function setupGeofencing(request: boolean) {
-  const foreground = request
-    ? await Location.requestForegroundPermissionsAsync()
-    : await Location.getForegroundPermissionsAsync();
-  if (!foreground.granted) return 'Location access is off.';
-  let background = await Location.getBackgroundPermissionsAsync();
-  if (request && !background.granted) {
+const permissionSetupKey = 'attendance.launch-location.v1';
+const locationSettings = Platform.OS === 'android'
+  ? 'In phone settings, choose Permissions → Location → Allow all the time and turn on precise location.'
+  : 'In Settings, choose EdenLife Attendance → Location → Always and turn on Precise Location.';
+
+function hasPreciseLocation(permission: Location.LocationPermissionResponse) {
+  return permission.granted && (Platform.OS !== 'android' || permission.android?.accuracy === 'fine');
+}
+
+export async function requestLocationOnLaunch() {
+  let foreground = await Location.getForegroundPermissionsAsync();
+  const stage = await AsyncStorage.getItem(permissionSetupKey);
+
+  if (!hasPreciseLocation(foreground) && stage === null && foreground.canAskAgain) {
+    await AsyncStorage.setItem(permissionSetupKey, 'foreground-requested');
+    foreground = await Location.requestForegroundPermissionsAsync();
+  }
+  if (!hasPreciseLocation(foreground)) return locationSettings;
+
+  const background = await Location.getBackgroundPermissionsAsync();
+  if (background.granted) return '';
+  if (stage !== 'background-requested') {
+    await AsyncStorage.setItem(permissionSetupKey, 'background-requested');
     if (Platform.OS === 'android' && Number(Platform.Version) >= 30) {
       await Linking.openSettings();
-      return 'In phone settings, choose Permissions → Location → Allow all the time.';
+    } else if (background.canAskAgain) {
+      const result = await Location.requestBackgroundPermissionsAsync();
+      if (result.granted) return '';
     }
-    background = await Location.requestBackgroundPermissionsAsync();
   }
-  if (!background.granted) return 'Allow background location for automatic check-in.';
+  return locationSettings;
+}
+
+export async function setupGeofencing() {
+  const foreground = await Location.getForegroundPermissionsAsync();
+  if (!hasPreciseLocation(foreground)) return locationSettings;
+  const background = await Location.getBackgroundPermissionsAsync();
+  if (!background.granted) return locationSettings;
   const available = await campuses();
   if (!available.length) {
     if (await Location.hasStartedGeofencingAsync(task)) await Location.stopGeofencingAsync(task);
@@ -136,32 +160,4 @@ export async function setupGeofencing(request: boolean) {
     await Location.startGeofencingAsync(task, regions);
   }
   return 'Automatic check-in enabled';
-}
-
-function distanceMeters(campus: Campus, point: Location.LocationObjectCoords) {
-  const rad = Math.PI / 180;
-  const haversine = Math.sin((point.latitude - campus.latitude) * rad / 2) ** 2
-    + Math.cos(campus.latitude * rad) * Math.cos(point.latitude * rad)
-    * Math.sin((point.longitude - campus.longitude) * rad / 2) ** 2;
-  return 12_742_000 * Math.asin(Math.min(1, Math.sqrt(haversine)));
-}
-
-export async function checkHere() {
-  const cached = await AsyncStorage.getItem('attendance.campuses');
-  const available: Campus[] = cached ? JSON.parse(cached) : await campuses();
-  if (!available.length) return 'No campus is enabled yet.';
-  const permission = await Location.getForegroundPermissionsAsync();
-  if (!permission.granted && !(await Location.requestForegroundPermissionsAsync()).granted) {
-    return 'Allow location access to check in.';
-  }
-  if (!(await Location.hasServicesEnabledAsync())) return 'Turn on your phone’s location services.';
-  const point = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.High,
-    mayShowUserSettingsDialog: false,
-  });
-  const { accuracy } = point.coords;
-  if (point.mocked || accuracy === null) return 'A precise location is unavailable.';
-  const campus = available.find((item) => distanceMeters(item, point.coords) + accuracy <= item.radius_m);
-  if (!campus) return 'Your location is outside the campus or too imprecise.';
-  return await record(campus.id, point.timestamp) ? 'Campus check-in captured' : 'Finish setting up your attendance profile first.';
 }

@@ -47,7 +47,7 @@ jobs:
           if-no-files-found: error
       - name: Smoke-test the release APK on Android
         timeout-minutes: 12
-        run: bash scripts/android-smoke.sh android/app/build/outputs/apk/release/app-release.apk
+        run: bash scripts/android-smoke.sh android/app/build/outputs/apk/release/app-release.apk first-launch-location
 
   ios-simulator:
     runs-on: macos-26

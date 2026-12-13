@@ -41,6 +41,49 @@ adb shell input keyevent 82
 adb install "${1:?APK path required}"
 adb logcat -c
 adb shell am start -W -n org.edenlifeng.attendance/.MainActivity
+if [ "${2:-}" = 'first-launch-location' ]; then
+  coordinates=''
+  for i in $(seq 1 12); do
+    sleep 2
+    adb shell uiautomator dump /sdcard/attendance.xml >/dev/null || continue
+    coordinates="$(adb shell cat /sdcard/attendance.xml | python3 -c '
+import re
+import sys
+import xml.etree.ElementTree as tree
+
+for node in tree.parse(sys.stdin).iter("node"):
+    if node.get("resource-id", "").endswith(":id/permission_allow_foreground_only_button"):
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+        print((left + right) // 2, (top + bottom) // 2)
+        break
+')"
+    if [ -n "$coordinates" ]; then break; fi
+  done
+  if [ -z "$coordinates" ]; then
+    echo 'The Android location permission prompt did not appear on first launch.'
+    exit 1
+  fi
+  read -r tap_x tap_y <<< "$coordinates"
+  echo 'First launch showed the Android location permission prompt.'
+  adb shell input tap "$tap_x" "$tap_y"
+
+  for i in $(seq 1 12); do
+    sleep 2
+    adb shell dumpsys activity activities > "$RUNNER_TEMP/attendance-activities.txt"
+    if grep -E 'mResumedActivity|topResumedActivity' "$RUNNER_TEMP/attendance-activities.txt" | grep -q 'com.android.settings'; then
+      echo 'Android opened Settings automatically for background location.'
+      break
+    fi
+    if (( i == 12 )); then
+      echo 'Android did not open Settings after foreground approval.'
+      exit 1
+    fi
+  done
+
+  adb shell pm grant org.edenlifeng.attendance android.permission.ACCESS_BACKGROUND_LOCATION
+  adb shell am start -W -n org.edenlifeng.attendance/.MainActivity
+fi
+
 for i in $(seq 1 14); do
   sleep 3
   if adb shell uiautomator dump /sdcard/attendance.xml &&
