@@ -53,6 +53,9 @@ function AttendanceScreen() {
   const [person, setPerson] = useState<Person | null>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [restoring, setRestoring] = useState(false);
+  const [restoreCode, setRestoreCode] = useState('');
+  const [backupCode, setBackupCode] = useState('');
   const [position, setPosition] = useState<Person['position']>('Worker');
   const [adminView, setAdminView] = useState(false);
   const [adminReady, setAdminReady] = useState(false);
@@ -100,18 +103,49 @@ function AttendanceScreen() {
     return data;
   }, []);
 
-  async function register() {
-    if (!member || !firstName.trim() || !lastName.trim()) return;
-    const { data: { session }, error: sessionError } = await member.auth.getSession();
-    if (sessionError) throw sessionError;
+  async function getWorkerSession() {
+    if (!member) return;
+    const { data: { session }, error } = await member.auth.getSession();
+    if (error) throw error;
     if (!session) {
       const result = await member.auth.signInAnonymously();
       if (result.error) throw result.error;
     }
+  }
+
+  async function register() {
+    if (!member || !firstName.trim() || !lastName.trim()) return;
+    await getWorkerSession();
     const profile = { first_name: firstName.trim(), last_name: lastName.trim(), position };
     const { error } = await member.from('attendance_people').insert(profile);
     if (error && error.code !== '23505') throw error;
     if (await loadPerson()) await refreshAttendance();
+  }
+
+  async function restoreProfile() {
+    if (!member) return;
+    const code = restoreCode.trim();
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(code)) {
+      throw new Error('Enter the full recovery code you saved from your attendance profile.');
+    }
+    await getWorkerSession();
+    if (!(await loadPerson())) {
+      const { error } = await member.rpc('restore_attendance_profile', { recovery_code: code });
+      if (error) throw error;
+      await loadPerson();
+    }
+    setRestoreCode('');
+    setRestoring(false);
+    setNotice('Profile restored. Save a new recovery code for next time.');
+    await refreshAttendance();
+  }
+
+  async function issueRecoveryCode() {
+    if (!member) return;
+    const { data, error } = await member.rpc('issue_attendance_recovery_code');
+    if (error) throw error;
+    if (typeof data !== 'string') throw new Error('A recovery code could not be generated.');
+    setBackupCode(data);
   }
 
   const load = useCallback(async (nextPage: number, staff: boolean) => {
@@ -213,7 +247,7 @@ function AttendanceScreen() {
         {!initializing && !loadedProfile && !adminView && !!member &&
           <Action title="Retry loading profile" onPress={() => void run(initialize)} disabled={busy} />}
 
-        {!adminView && loadedProfile && !person && member && (
+        {!adminView && loadedProfile && !person && member && !restoring && (
           <View style={styles.card}>
             <Text style={styles.heading}>Your profile</Text>
             <Text style={styles.label}>First name</Text>
@@ -233,6 +267,21 @@ function AttendanceScreen() {
             <Text style={styles.muted}>{tracking || 'Attendance stores your campus and arrival time.'}</Text>
             <Action title="Create profile" disabled={busy || !firstName.trim() || !lastName.trim()}
               onPress={() => void run(register)} />
+            <Action title="Restore an existing profile" secondary disabled={busy}
+              onPress={() => { setNotice(''); setRestoring(true); }} />
+          </View>
+        )}
+
+        {!adminView && !person && member && restoring && (
+          <View style={styles.card}>
+            <Text style={styles.heading}>Restore your profile</Text>
+            <Text style={styles.muted}>Enter your saved recovery code to keep your name, role, and arrival history.</Text>
+            <Text style={styles.label}>Recovery code</Text>
+            <TextInput style={styles.input} accessibilityLabel="Recovery code" value={restoreCode}
+              onChangeText={setRestoreCode} autoCapitalize="none" autoCorrect={false} secureTextEntry maxLength={42} />
+            <Action title="Restore profile" disabled={busy || !restoreCode.trim()} onPress={() => void run(restoreProfile)} />
+            <Action title="Back to setup" secondary disabled={busy}
+              onPress={() => { setNotice(''); setRestoreCode(''); setRestoring(false); }} />
           </View>
         )}
 
@@ -279,6 +328,24 @@ function AttendanceScreen() {
             ))}
             {page > 0 && <Action title="Previous page" secondary disabled={busy} onPress={() => void run(() => load(page - 1, adminView))} />}
             {hasNext && <Action title="Next page" secondary disabled={busy} onPress={() => void run(() => load(page + 1, adminView))} />}
+          </View>
+        )}
+
+        {!adminView && person && (
+          <View style={styles.card}>
+            <Text style={styles.heading}>Keep your profile</Text>
+            {backupCode ? (
+              <>
+                <Text style={styles.muted}>Copy this one-time code and save it somewhere you can access after reinstalling. Anyone with it can restore your profile.</Text>
+                <Text selectable style={styles.notice}>{backupCode}</Text>
+                <Action title="Hide code" secondary onPress={() => setBackupCode('')} />
+              </>
+            ) : (
+              <>
+                <Text style={styles.muted}>Save a one-time recovery code before uninstalling or changing phones. A new code replaces the previous one.</Text>
+                <Action title="Get recovery code" secondary disabled={busy} onPress={() => void run(issueRecoveryCode)} />
+              </>
+            )}
           </View>
         )}
 

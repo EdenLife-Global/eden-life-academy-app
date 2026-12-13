@@ -2,14 +2,14 @@
   "expo": {
     "name": "EdenLife Attendance",
     "slug": "edenlife-attendance",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "ios": {
       "bundleIdentifier": "org.edenlifeng.attendance"
     },
     "android": {
       "package": "org.edenlifeng.attendance",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "foregroundImage": "./assets/edenlife-adaptive.png",
         "backgroundColor": "#080f0e"
