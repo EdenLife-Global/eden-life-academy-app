@@ -47,34 +47,7 @@ jobs:
           if-no-files-found: error
       - name: Smoke-test the release APK on Android
         timeout-minutes: 12
-        run: |
-          set -euo pipefail
-          sudo chmod a+rw /dev/kvm
-          android_sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          tools_bin="$android_sdk/cmdline-tools/latest/bin"
-          "$tools_bin/sdkmanager" "platform-tools" "system-images;android-35;google_apis;x86_64"
-          export PATH="$android_sdk/platform-tools:$PATH"
-          adb version
-          "$tools_bin/avdmanager" create avd --force --name attendance --package "system-images;android-35;google_apis;x86_64" --device pixel_6 </dev/null
-          "$android_sdk/emulator/emulator" -avd attendance -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/attendance-emulator.log 2>&1 &
-          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 300 adb wait-for-device
-          timeout 330 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
-          adb shell input keyevent 82
-          adb install android/app/build/outputs/apk/release/app-release.apk
-          adb logcat -c
-          adb shell am start -W -n org.edenlifeng.attendance/.MainActivity
-          for attempt in $(seq 1 12); do
-            sleep 3
-            adb shell uiautomator dump /sdcard/attendance.xml >/dev/null || continue
-            if adb shell cat /sdcard/attendance.xml | grep -q 'Your profile'; then
-              adb shell pidof org.edenlifeng.attendance
-              exit 0
-            fi
-          done
-          adb logcat -d -s AndroidRuntime ReactNativeJS
-          tail -40 /tmp/attendance-emulator.log
-          exit 1
+        run: bash scripts/android-smoke.sh android/app/build/outputs/apk/release/app-release.apk
 
   ios-simulator:
     runs-on: macos-26

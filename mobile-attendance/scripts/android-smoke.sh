@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
+export ANDROID_USER_HOME="$RUNNER_TEMP/attendance-android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+image='system-images;android-35;google_apis;x86_64'
+sdkmanager platform-tools emulator "$image"
+sudo chmod a+rw /dev/kvm
+emulator -accel-check
+printf 'no\n' | avdmanager create avd --force --name attendance --package "$image" --device pixel_6 --path "$ANDROID_AVD_HOME/attendance.avd"
+avdmanager list avd
+emulator -list-avds | grep -Fx attendance
+adb start-server
+emulator -avd attendance -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -verbose > "$RUNNER_TEMP/attendance-emulator.log" 2>&1 &
+emulator_pid=$!
+cleanup() {
+  result=$?
+  if (( result != 0 )); then
+    tail -100 "$RUNNER_TEMP/attendance-emulator.log"
+    adb devices -l
+    timeout 8 adb logcat -d -s AndroidRuntime ReactNativeJS || true
+  fi
+  kill "$emulator_pid" 2>/dev/null || true
+}
+trap cleanup EXIT
+for i in $(seq 1 60); do
+  kill -0 "$emulator_pid"
+  if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+    break
+  fi
+  if (( i == 60 )); then
+    echo 'Android did not complete boot'
+    exit 1
+  fi
+  sleep 3
+done
+adb shell input keyevent 82
+adb install "${1:?APK path required}"
+adb logcat -c
+adb shell am start -W -n org.edenlifeng.attendance/.MainActivity
+for i in $(seq 1 14); do
+  sleep 3
+  if adb shell uiautomator dump /sdcard/attendance.xml &&
+    adb shell cat /sdcard/attendance.xml | grep -q 'Your profile'; then
+    adb shell pidof org.edenlifeng.attendance
+    echo 'Attendance registration screen rendered successfully.'
+    exit 0
+  fi
+done
+echo 'Attendance registration screen did not render'
+exit 1
