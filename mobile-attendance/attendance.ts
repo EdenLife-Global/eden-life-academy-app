@@ -103,8 +103,9 @@ export async function campuses(): Promise<Campus[]> {
   return data ?? [];
 }
 
-const permissionSetupKey = 'attendance.launch-location.v1';
-const locationSettings = Platform.OS === 'android'
+const permissionSetupKey = 'attendance.launch-location.v2';
+export const foregroundPermissionNeeded = 'Allow precise location for automatic campus check-in.';
+export const locationSettings = Platform.OS === 'android'
   ? 'In phone settings, choose Permissions → Location → Allow all the time and turn on precise location.'
   : 'In Settings, choose EdenLife Attendance → Location → Always and turn on Precise Location.';
 
@@ -112,36 +113,70 @@ function hasPreciseLocation(permission: Location.LocationPermissionResponse) {
   return permission.granted && (Platform.OS !== 'android' || permission.android?.accuracy === 'fine');
 }
 
-export async function requestLocationOnLaunch() {
+export async function requestLocationOnLaunch(interactive = false) {
   let foreground = await Location.getForegroundPermissionsAsync();
-  const stage = await AsyncStorage.getItem(permissionSetupKey);
-
-  if (!hasPreciseLocation(foreground) && stage === null && foreground.canAskAgain) {
-    await AsyncStorage.setItem(permissionSetupKey, 'foreground-requested');
-    foreground = await Location.requestForegroundPermissionsAsync();
+  if (!hasPreciseLocation(foreground)) {
+    const prompted = await AsyncStorage.getItem(permissionSetupKey);
+    if (foreground.canAskAgain && (interactive || !prompted)) {
+      foreground = await Location.requestForegroundPermissionsAsync();
+      await AsyncStorage.setItem(permissionSetupKey, 'prompted');
+    }
+    if (!hasPreciseLocation(foreground)) {
+      if (interactive && !foreground.canAskAgain) await Linking.openSettings();
+      return foregroundPermissionNeeded;
+    }
   }
-  if (!hasPreciseLocation(foreground)) return locationSettings;
 
   const background = await Location.getBackgroundPermissionsAsync();
   if (background.granted) return '';
-  if (stage !== 'background-requested') {
-    await AsyncStorage.setItem(permissionSetupKey, 'background-requested');
-    if (Platform.OS === 'android' && Number(Platform.Version) >= 30) {
+  if (interactive) {
+    if ((Platform.OS === 'android' && Number(Platform.Version) >= 30) || !background.canAskAgain) {
       await Linking.openSettings();
-    } else if (background.canAskAgain) {
-      const result = await Location.requestBackgroundPermissionsAsync();
-      if (result.granted) return '';
+    } else if ((await Location.requestBackgroundPermissionsAsync()).granted) {
+      return '';
     }
   }
   return locationSettings;
 }
 
+async function recordCurrentCampus(available: Campus[]) {
+  // A registration may finish inside the campus, before a transition has
+  // been delivered. Bound the wait and only accept a recent, precise fix.
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const location = await Location.getLastKnownPositionAsync({ maxAge: 10_000, requiredAccuracy: 50 })
+      ?? await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+        new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), 8_000); }),
+      ]);
+    if (!location || location.mocked || Math.abs(Date.now() - location.timestamp) > 30_000) return;
+    const { latitude, longitude, accuracy } = location.coords;
+    if (accuracy === null || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 50) return;
+    const radians = Math.PI / 180;
+    const campus = available.find((item) => {
+      const a = Math.sin((latitude - item.latitude) * radians / 2) ** 2
+        + Math.cos(latitude * radians) * Math.cos(item.latitude * radians)
+        * Math.sin((longitude - item.longitude) * radians / 2) ** 2;
+      const distance = 12_742_000 * Math.asin(Math.min(1, Math.sqrt(a)));
+      return distance + accuracy <= item.radius_m;
+    });
+    if (campus) await record(campus.id, location.timestamp);
+  } catch (error) {
+    console.warn('Could not confirm a campus arrival from the foreground', error);
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+  }
+}
+
 export async function setupGeofencing() {
   const foreground = await Location.getForegroundPermissionsAsync();
-  if (!hasPreciseLocation(foreground)) return locationSettings;
+  if (!hasPreciseLocation(foreground)) return foregroundPermissionNeeded;
   const background = await Location.getBackgroundPermissionsAsync();
   if (!background.granted) return locationSettings;
-  const available = await campuses();
+  const available = (await campuses()).filter(({ latitude, longitude, radius_m }) =>
+    Number.isFinite(latitude) && Math.abs(latitude) <= 90
+    && Number.isFinite(longitude) && Math.abs(longitude) <= 180
+    && Number.isFinite(radius_m) && radius_m > 0);
   if (!available.length) {
     if (await Location.hasStartedGeofencingAsync(task)) await Location.stopGeofencingAsync(task);
     return 'No campus is enabled yet.';
@@ -155,9 +190,19 @@ export async function setupGeofencing() {
     notifyOnEnter: true,
     notifyOnExit: false,
   }));
-  const current = await TaskManager.getTaskOptionsAsync<{ regions: Location.LocationRegion[] }>(task);
-  if (!(await Location.hasStartedGeofencingAsync(task)) || JSON.stringify(current?.regions) !== JSON.stringify(regions)) {
-    await Location.startGeofencingAsync(task, regions);
+  const started = await Location.hasStartedGeofencingAsync(task);
+  const current = started ? await TaskManager.getTaskOptionsAsync<{ regions: Location.LocationRegion[] }>(task) : null;
+  const registered = current?.regions ?? [];
+  const unchanged = registered.length === regions.length && regions.every((region, index) => {
+    const prior = registered[index];
+    return prior?.identifier === region.identifier
+      && prior.latitude === region.latitude && prior.longitude === region.longitude
+      && prior.radius === region.radius && prior.notifyOnEnter === true && prior.notifyOnExit === false;
+  });
+  try {
+    if (!unchanged) await Location.startGeofencingAsync(task, regions);
+  } finally {
+    await recordCurrentCampus(available);
   }
   return 'Automatic check-in enabled';
 }
