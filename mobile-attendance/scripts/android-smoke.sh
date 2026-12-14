@@ -39,27 +39,40 @@ for i in $(seq 1 60); do
 done
 adb shell input keyevent 82
 adb install "${1:?APK path required}"
-adb logcat -c
-adb shell am start -W -n org.edenlifeng.attendance/.MainActivity
-if [ "${2:-}" = 'first-launch-location' ]; then
-  coordinates=''
-  for i in $(seq 1 12); do
-    sleep 2
-    adb shell uiautomator dump /sdcard/attendance.xml >/dev/null || continue
-    coordinates="$(adb shell cat /sdcard/attendance.xml | python3 -c '
+find_control() {
+  local attribute="$1" value="$2"
+  adb shell uiautomator dump /sdcard/attendance.xml >/dev/null || return
+  adb shell cat /sdcard/attendance.xml | python3 -c '
 import re
 import sys
 import xml.etree.ElementTree as tree
 
+attribute, value = sys.argv[1:]
 for node in tree.parse(sys.stdin).iter("node"):
-    if node.get("resource-id", "").endswith(":id/permission_allow_foreground_only_button"):
+    if node.get(attribute, "").endswith(value):
         left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
         print((left + right) // 2, (top + bottom) // 2)
         break
-')"
-    if [ -n "$coordinates" ]; then break; fi
+' "$attribute" "$value"
+}
+
+wait_for_control() {
+  local coordinates
+  for _ in $(seq 1 12); do
+    coordinates="$(find_control "$1" "$2")" || continue
+    if [ -n "$coordinates" ]; then
+      printf '%s\n' "$coordinates"
+      return
+    fi
+    sleep 2
   done
-  if [ -z "$coordinates" ]; then
+  return 1
+}
+
+adb logcat -c
+adb shell am start -W -n org.edenlifeng.attendance/.MainActivity
+if [ "${2:-}" = 'first-launch-location' ]; then
+  if ! coordinates="$(wait_for_control resource-id ':id/permission_allow_foreground_only_button')"; then
     echo 'The Android location permission prompt did not appear on first launch.'
     exit 1
   fi
@@ -67,22 +80,28 @@ for node in tree.parse(sys.stdin).iter("node"):
   echo 'First launch showed the Android location permission prompt.'
   adb shell input tap "$tap_x" "$tap_y"
 
+  if ! coordinates="$(wait_for_control text 'Allow background location')"; then
+    echo 'The app did not show the background location permission trigger.'
+    exit 1
+  fi
+  read -r tap_x tap_y <<< "$coordinates"
+  adb shell input tap "$tap_x" "$tap_y"
+
   for i in $(seq 1 12); do
     sleep 2
     adb shell dumpsys activity activities > "$RUNNER_TEMP/attendance-activities.txt"
     if grep -E 'mResumedActivity|topResumedActivity' "$RUNNER_TEMP/attendance-activities.txt" | grep -q 'com.android.settings'; then
-      echo 'Android opened Settings automatically for background location.'
+      echo 'The in-app permission button opened Android Settings.'
       break
     fi
     if (( i == 12 )); then
-      echo 'Android did not open Settings after foreground approval.'
+      echo 'Android did not open Settings from the background permission trigger.'
       exit 1
     fi
   done
 
   adb shell pm grant org.edenlifeng.attendance android.permission.ACCESS_BACKGROUND_LOCATION
   adb shell input keyevent KEYCODE_BACK
-  adb shell am start -W --activity-clear-top --activity-single-top -n org.edenlifeng.attendance/.MainActivity
 fi
 
 for i in $(seq 1 14); do
@@ -90,12 +109,13 @@ for i in $(seq 1 14); do
   if adb shell uiautomator dump /sdcard/attendance.xml &&
     adb shell cat /sdcard/attendance.xml | grep -q 'Your profile'; then
     adb shell pidof org.edenlifeng.attendance
+    if adb logcat -b crash -d | grep -F 'Process: org.edenlifeng.attendance'; then
+      echo 'The Android app crashed during the permission flow.'
+      exit 1
+    fi
     echo 'Attendance registration screen rendered successfully.'
     exit 0
   fi
 done
 echo 'Attendance registration screen did not render'
-adb shell dumpsys activity activities > "$RUNNER_TEMP/attendance-activities.txt"
-grep -E 'mResumedActivity|topResumedActivity' "$RUNNER_TEMP/attendance-activities.txt" || true
-adb shell cat /sdcard/attendance.xml | python3 -c 'import sys,xml.etree.ElementTree as t; print([(n.get("package"), n.get("text"), n.get("content-desc")) for n in t.parse(sys.stdin).iter("node") if n.get("text") or n.get("content-desc")][:30])' || true
 exit 1
