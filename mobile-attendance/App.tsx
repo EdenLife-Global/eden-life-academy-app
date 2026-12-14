@@ -7,7 +7,7 @@ import { Montserrat_800ExtraBold } from '@expo-google-fonts/montserrat/800ExtraB
 import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular';
 import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { admin, member, pendingCount, rememberMember, requestLocationOnLaunch, setupGeofencing, syncArrivals } from './attendance';
+import { admin, foregroundPermissionNeeded, locationSettings, member, pendingCount, rememberMember, requestLocationOnLaunch, setupGeofencing, syncArrivals } from './attendance';
 
 type Person = { first_name: string; last_name: string; position: 'Worker' | 'Leader' };
 type Arrival = {
@@ -167,10 +167,13 @@ function AttendanceScreen() {
   }, []);
 
   const refreshAttendance = useCallback(async () => {
-    const [history, location] = await Promise.allSettled([load(0, false), setupGeofencing()]);
-    if (location.status === 'fulfilled') setTracking(location.value);
-    else setTracking('Location setup could not finish. It will retry when you reopen the app.');
-    if (history.status === 'rejected') throw history.reason;
+    try {
+      setTracking(await setupGeofencing());
+    } catch (error) {
+      console.warn('Automatic attendance setup failed', error);
+      setTracking('Automatic check-in could not start. It will retry when you reopen the app.');
+    }
+    await load(0, false);
   }, [load]);
 
   const initialize = useCallback(async () => {
@@ -220,6 +223,16 @@ function AttendanceScreen() {
     setAdminReady(true);
   }
 
+  const needsPermission = tracking === foregroundPermissionNeeded || tracking === locationSettings;
+  const locationAction = needsPermission && (
+    <Action title={tracking === foregroundPermissionNeeded ? 'Allow location' : 'Allow background location'}
+      secondary disabled={busy} onPress={() => void run(async () => {
+        const status = await requestLocationOnLaunch(true);
+        setTracking(status);
+        if (!status && person) await refreshAttendance();
+      })} />
+  );
+
   const dashboard = adminView ? adminReady : !!person;
   const title = adminView ? 'Admin dashboard' : person ? 'Campus attendance' : 'Set up attendance';
 
@@ -237,7 +250,7 @@ function AttendanceScreen() {
           <Text style={styles.heroCopy}>
             {adminView ? (adminReady ? 'Review campus arrivals and check-in times.' : 'Sign in with your authorized attendance account.')
               : person ? `Welcome, ${person.first_name}. Your check-ins appear here.`
-              : 'Allow location and create your profile once. Arrivals are recorded automatically.'}
+              : 'EdenLife Attendance uses your location to record arrivals at enabled campuses, even when you’re away from the app. Attendance stores the campus and arrival time.'}
           </Text>
         </View>
 
@@ -264,7 +277,8 @@ function AttendanceScreen() {
                   <Text style={[styles.optionText, position === role && styles.selectedText]}>{role}</Text>
                 </Pressable>)}
             </View>
-            <Text style={styles.muted}>{tracking || 'Attendance stores your campus and arrival time.'}</Text>
+            {!!tracking && <Text style={styles.muted}>{tracking}</Text>}
+            {locationAction}
             <Action title="Create profile" disabled={busy || !firstName.trim() || !lastName.trim()}
               onPress={() => void run(register)} />
             <Action title="Restore an existing profile" secondary disabled={busy}
@@ -305,6 +319,7 @@ function AttendanceScreen() {
               <Text style={styles.tag}>{person.position}</Text>
             </View>
             <Text style={styles.status}>{tracking || 'Checking location permissions…'}</Text>
+            {locationAction}
             {!!pending && <Text style={styles.notice}>{pending} check-in{pending === 1 ? '' : 's'} waiting to sync</Text>}
 
           </View>
